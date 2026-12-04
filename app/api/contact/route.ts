@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
-import { CONTACT_EMAIL, SITE_NAME } from "@/lib/constants";
+import { CONTACT_EMAIL, SITE_NAME, SITE_URL } from "@/lib/constants";
+import { buildAllowedOrigins } from "@/lib/contact-origins";
 import {
   buildContactNotificationHtml,
   buildContactNotificationText,
@@ -16,10 +17,22 @@ const MAX_EMAIL_LENGTH = 254; // RFC 5321 maximum mailbox length
 const MIN_MESSAGE_LENGTH = 10;
 const MAX_MESSAGE_LENGTH = 5000;
 
-// Lightweight in-memory rate limit: a few requests per IP per window. This
-// resets on cold start and isn't shared across serverless instances, but for
-// a low-traffic personal site it meaningfully slows down casual abuse of the
-// endpoint without needing an external service.
+// Largest request body accepted. The longest valid submission (5,000
+// characters of message plus name and email) fits well within this.
+const MAX_BODY_BYTES = 32 * 1024;
+
+// Computed once per server instance (environment variables don't change at
+// runtime). See lib/contact-origins.ts for what is allowed and why.
+let allowedOrigins: Set<string> | undefined;
+function getAllowedOrigins(): Set<string> {
+  allowedOrigins ??= buildAllowedOrigins(SITE_URL, process.env);
+  return allowedOrigins;
+}
+
+// Best-effort, per-instance rate limit: a few requests per IP per window. It
+// resets on cold start and isn't shared across serverless instances, so it
+// only slows down casual abuse from a single client. Durable limiting belongs
+// in front of the function (a Vercel Firewall rate-limit rule on this path).
 const RATE_LIMIT_MAX = 3;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const submissionsByIp = new Map<string, number[]>();
@@ -70,6 +83,25 @@ type ContactPayload = {
 };
 
 export async function POST(request: Request) {
+  // Only the site's own pages may submit, and only as JSON. Requiring JSON
+  // also means a cross-site page can't submit without a CORS preflight, which
+  // this route never approves.
+  const origin = request.headers.get("origin");
+  if (!origin || !getAllowedOrigins().has(origin)) {
+    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  }
+  const contentType = request.headers.get("content-type") ?? "";
+  if (contentType.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return NextResponse.json(
+      { error: "Requests must be sent as JSON." },
+      { status: 415 },
+    );
+  }
+  const declaredLength = Number(request.headers.get("content-length"));
+  if (declaredLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Request too large." }, { status: 413 });
+  }
+
   const ip = getClientIp(request);
   if (isRateLimited(ip)) {
     return NextResponse.json(
@@ -80,7 +112,16 @@ export async function POST(request: Request) {
 
   let body: ContactPayload;
   try {
-    body = await request.json();
+    // Read as text first so a body without a Content-Length is capped too.
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
+      return NextResponse.json({ error: "Request too large." }, { status: 413 });
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    }
+    body = parsed as ContactPayload;
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }

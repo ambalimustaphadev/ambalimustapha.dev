@@ -1,3 +1,12 @@
+# Single-package repository: the root is the only workspace package. Listing
+# it keeps pnpm 9 working (it rejects a workspace file without "packages");
+# pnpm 10+ reads the settings below from this file too.
+packages:
+  - "."
+
+# Install scripts stay disabled for these (pnpm 10+; pnpm 9 ignores this and
+# runs them, which also works): both ship prebuilt binaries (sharp via
+# @img/sharp-*, @parcel/watcher via its platform packages).
 allowBuilds:
-  '@parcel/watcher': set this to true or false
-  sharp: set this to true or false
+  '@parcel/watcher': false
+  sharp: false
