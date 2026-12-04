@@ -2,18 +2,16 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { CONTACT_EMAIL, SITE_NAME, SITE_URL } from "@/lib/constants";
+import { isValidEmail, MAX_EMAIL_LENGTH } from "@/lib/contact-email";
 import { buildAllowedOrigins } from "@/lib/contact-origins";
 import {
   buildContactNotificationHtml,
   buildContactNotificationText,
 } from "@/lib/email/contact-notification";
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const NOTIFICATION_SUBJECT = "New portfolio enquiry";
 
 const MAX_NAME_LENGTH = 100;
-const MAX_EMAIL_LENGTH = 254; // RFC 5321 maximum mailbox length
 const MIN_MESSAGE_LENGTH = 10;
 const MAX_MESSAGE_LENGTH = 5000;
 
@@ -146,15 +144,16 @@ export async function POST(request: Request) {
     );
   }
 
-  if (typeof email !== "string" || !EMAIL_REGEX.test(email.trim())) {
+  // Length first, so no pattern ever runs on an oversized value.
+  if (typeof email === "string" && email.trim().length > MAX_EMAIL_LENGTH) {
     return NextResponse.json(
-      { error: "Please enter a valid email address." },
+      { error: "That email address is too long." },
       { status: 400 },
     );
   }
-  if (email.trim().length > MAX_EMAIL_LENGTH) {
+  if (typeof email !== "string" || !isValidEmail(email.trim())) {
     return NextResponse.json(
-      { error: "That email address is too long." },
+      { error: "Please enter a valid email address." },
       { status: 400 },
     );
   }
