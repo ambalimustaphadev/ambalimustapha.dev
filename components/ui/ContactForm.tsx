@@ -1,14 +1,12 @@
 "use client";
 
 import { useId, useRef, useState, type FormEvent } from "react";
+import { isValidEmail, MAX_EMAIL_LENGTH } from "@/lib/contact-email";
 
 type Status = "idle" | "submitting" | "success" | "error";
 type FieldName = "name" | "email" | "message";
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const MAX_NAME_LENGTH = 100;
-const MAX_EMAIL_LENGTH = 254;
 const MAX_MESSAGE_LENGTH = 5000;
 
 function validate(
@@ -17,7 +15,7 @@ function validate(
   if (values.name.trim().length < 2) {
     return { field: "name", message: "Please enter your name." };
   }
-  if (!EMAIL_REGEX.test(values.email.trim())) {
+  if (!isValidEmail(values.email.trim())) {
     return { field: "email", message: "Please enter a valid email address." };
   }
   if (values.message.trim().length < 10) {
